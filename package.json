@@ -1,0 +1,20 @@
+{
+  "name": "duet-desktop",
+  "version": "0.2.0",
+  "description": "A personal desktop conductor for Codex and Claude Code",
+  "main": "src/main.cjs",
+  "author": "jjlien06",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "check": "node scripts/check-syntax.cjs",
+    "package": "electron-packager . Duet --platform=darwin --arch=arm64 --out=dist --overwrite --app-bundle-id=app.duet.desktop --icon=assets/Duet.icns --ignore='^/(test|dist|artifacts|scripts)(/|$)'"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "^44.4.1",
+    "playwright-core": "^1.63.0"
+  }
+}

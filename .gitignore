@@ -1,0 +1,26 @@
+node_modules/
+dist/
+artifacts/
+.DS_Store
+
+# Credentials and machine-local configuration
+.env
+.env.*
+.npmrc
+.netrc
+.codex/
+.claude/
+.ssh/
+.aws/
+*.pem
+*.key
+*.p12
+*.pfx
+auth.json
+credentials.json
+
+# Local app records, exports, and logs
+/data/
+/state/
+/worktrees/
+*.log

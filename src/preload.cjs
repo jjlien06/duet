@@ -1,0 +1,21 @@
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('duet', {
+  snapshot: () => ipcRenderer.invoke('duet:snapshot'),
+  connections: () => ipcRenderer.invoke('duet:connections'),
+  chooseFolder: () => ipcRenderer.invoke('duet:folder'),
+  chooseFiles: root => ipcRenderer.invoke('duet:files', root),
+  preview: request => ipcRenderer.invoke('duet:preview', request),
+  run: request => ipcRenderer.invoke('duet:run', request),
+  cancel: () => ipcRenderer.invoke('duet:cancel'),
+  saveSettings: settings => ipcRenderer.invoke('duet:settings', settings),
+  pause: (provider, minutes) => ipcRenderer.invoke('duet:pause', { provider, minutes }),
+  exportRun: id => ipcRenderer.invoke('duet:export', id),
+  openData: () => ipcRenderer.invoke('duet:data'),
+  rate: (runId, agentId, outcome) => ipcRenderer.invoke('duet:rate', { runId, agentId, outcome }),
+  createCheckpoint: (runId, agentId) => ipcRenderer.invoke('duet:checkpoint-create', { runId, agentId }),
+  saveCheckpoint: (id, text) => ipcRenderer.invoke('duet:checkpoint-save', { id, text }),
+  changes: id => ipcRenderer.invoke('duet:changes', id),
+  apply: (runId, head) => ipcRenderer.invoke('duet:apply', { runId, head }),
+  openWorktree: (runId, index) => ipcRenderer.invoke('duet:worktree-open', { runId, index }),
+  onEvent: callback => { const listener = (_, value) => callback(value); ipcRenderer.on('duet:event', listener); return () => ipcRenderer.removeListener('duet:event', listener); },
+});

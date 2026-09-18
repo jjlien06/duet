@@ -1,0 +1,23 @@
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
+const {Store,DEFAULTS}=require('../src/core.cjs');
+const {Conductor,connections}=require('../src/engine.cjs');
+const {git,changePreview,applyReviewed}=require('../src/worktrees.cjs');
+const {createCheckpoint,saveCheckpoint}=require('../src/checkpoints.cjs');
+(async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'duet-v2-live-')),root=path.join(dir,'repo');fs.mkdirSync(root);
+  await git(root,['init','-b','main']);fs.writeFileSync(path.join(root,'README.md'),'Isolated Duet integration test.\n');await git(root,['add','.']);await git(root,['commit','-m','initial']);
+  const store=new Store(path.join(dir,'data'));store.saveSettings({...DEFAULTS,maxWorkers:1,effort:'low',timeoutMinutes:3,softTokenBudget:200000});
+  const auth=await connections();assert.ok(auth.codex.ready&&auth.claude.ready,'Both subscriptions must be connected');
+  const conductor=new Conductor(store,update=>{if(['agent.started','agent.completed','agent.failed','run.finished'].includes(update.event.type))console.log(update.event.type,update.event.message);});
+  const run=await conductor.run({root,task:'Create expected.txt containing exactly DUET_V2_OK followed by a newline. This is a minimal isolated-worktree test. Do not change other files. Assign this to one builder.',mode:'builders',provider:'claude',category:'code',write:true});
+  const report={workspace:dir,buildStatus:run.status,error:run.error,agents:run.agents.map(a=>({provider:a.provider,status:a.status,error:a.error,usage:a.usage})),passed:false};
+  const output=path.resolve(__dirname,'../artifacts/features-live-smoke.json');fs.writeFileSync(output,JSON.stringify(report,null,2));
+  assert.equal(run.status,'awaiting_apply',run.error);
+  assert.equal(fs.existsSync(path.join(root,'expected.txt')),false,'Original should stay untouched before apply');
+  const proposed=await changePreview(run.isolation);assert.match(proposed.diff,/DUET_V2_OK/);
+  await applyReviewed(run.isolation,proposed.head);assert.equal(fs.readFileSync(path.join(root,'expected.txt'),'utf8'),'DUET_V2_OK\n');
+  const checkpoint=createCheckpoint(store,run.id,'implementer');saveCheckpoint(store,checkpoint.id,checkpoint.text+'\n\nNEXT: Read expected.txt and report its exact content. Do not edit anything.');
+  const continued=await conductor.run({root:checkpoint.root,task:'Continue from the checkpoint: verify expected.txt and report its exact content. Keep the reply short.',mode:'solo',provider:'codex',category:'code',write:false,checkpointId:checkpoint.id});
+  report.continuationStatus=continued.status;report.continuation=continued.result;report.continuationUsage=continued.agents.map(a=>({provider:a.provider,usage:a.usage,error:a.error}));report.passed=continued.status==='completed'&&/DUET_V2_OK/.test(continued.result);
+  fs.writeFileSync(output,JSON.stringify(report,null,2));assert.ok(report.passed,continued.error);console.log('Live isolated Claude build, reviewed Git application, and Codex checkpoint continuation passed.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,0 +1,42 @@
+const { _electron: electron } = require('playwright-core');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const assert = require('node:assert/strict');
+(async () => {
+  const root=path.resolve(__dirname,'..'),artifacts=path.join(root,'artifacts');fs.mkdirSync(artifacts,{recursive:true});
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'duet-ui-'));
+  fs.mkdirSync(path.join(data,'data'),{recursive:true});fs.writeFileSync(path.join(data,'data','workspace.json'),JSON.stringify({root}));
+  const env={...process.env,DUET_TEST_DATA:data};delete env.ELECTRON_RUN_AS_NODE;
+  const app=await electron.launch({args:[root],env,timeout:30000});
+  try {
+    const page=await app.firstWindow();await page.waitForLoadState('domcontentloaded');
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.waitForFunction(()=>document.querySelector('#codex-badge').textContent==='Connected',{timeout:20000});
+    await page.screenshot({path:path.join(artifacts,'mission-control.png'),fullPage:true});
+    await page.locator('#task').fill('Inspect the project and list the entry points.');
+    await page.locator('#preview').click();await page.locator('#inspect[open]').waitFor();
+    assert.match(await page.locator('#inspect-body').textContent(),/Inspect the project/);
+    await page.locator('#close-dialog').click();
+    await page.locator('[data-view="settings"]').click();await page.locator('[name="effort"]').selectOption('low');
+    await page.locator('#settings-form button[type="submit"]').click();
+    await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Settings saved'));
+    await page.locator('[data-view="mission"]').click();await page.locator('#demo').click();
+    await page.waitForFunction(()=>document.querySelectorAll('.graph-node.running').length===2);
+    await page.screenshot({path:path.join(artifacts,'agents-in-motion.png'),fullPage:true});
+    await page.waitForFunction(()=>document.querySelector('#graph-tag').textContent.includes('SIMULATION')&&document.querySelector('#cancel').classList.contains('hidden'));
+    assert.match(await page.locator('#result').textContent(),/No model calls were made/);
+    const snapshot=await page.evaluate(()=>window.duet.snapshot());assert.equal(snapshot.value.stats.codex.calls,0);assert.equal(snapshot.value.stats.claude.calls,0);
+    await page.locator('[data-view="usage"]').click();await page.screenshot({path:path.join(artifacts,'usage-and-balance.png'),fullPage:true});
+    await page.locator('[data-pause="claude"][data-minutes="60"]').click();await page.waitForFunction(()=>document.querySelector('#usage-cards').textContent.includes('Paused until'));
+    await page.locator('[data-pause="claude"][data-minutes="0"]').click();
+    await page.locator('[data-view="history"]').click();assert.equal(await page.locator('.history-row').count(),1);
+    await page.locator('.history-row').click();await page.locator('[data-node="planner"]').click();await page.locator('#inspect[open]').waitFor();await page.locator('#close-dialog').click();
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1100,800));
+    await page.screenshot({path:path.join(artifacts,'compact-window.png'),fullPage:true});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
+    assert.deepEqual(errors,[]);
+    fs.writeFileSync(path.join(artifacts,'desktop-qa.json'),JSON.stringify({passed:true,checks:['actual Electron launch','subscription connection rendering','prompt preview','settings persistence','live parallel demo graph','zero demo usage','pause/resume routing','history inspection','minimum window width','no renderer exceptions'],errors},null,2));
+    console.log('Desktop QA passed. Screenshots saved in artifacts/.');
+  } finally {await app.close();fs.rmSync(data,{recursive:true,force:true});}
+})().catch(e=>{console.error(e);process.exitCode=1;});

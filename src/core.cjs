@@ -77,23 +77,30 @@ function normalizeUsage(provider, u = {}) {
     reported: Object.keys(u).length > 0 };
 }
 function classifyError(message) {
-  const s = String(message).toLowerCase();
-  if (/rate.?limit|usage limit|quota|too many requests|hit your limit|exceeded.*limit|429/.test(s)) return 'rate_limit';
-  if (/not logged in|login|log in|authenticate|authentication|unauthorized|401|credential/.test(s)) return 'auth';
+  // A quota diagnosis can send a read-only prompt to another provider. Require
+  // an explicit signal rather than a local size limit or a number in a path.
+  const s = String(message).trim().toLowerCase();
+  const status = s.match(/\b(?:http(?:\/[\d.]+)?|status(?: code)?|api error)\b[:=]?\s*(429|401)\b/)?.[1] ?? s;
+  if (status === '401' || /\b(not logged in|login|log in|authenticate|authentication|unauthorized|credentials?)\b/.test(s)) return 'auth';
+  if (status === '429' || /^(?:429[: ]+)?rate limit$/.test(s)) return 'rate_limit';
+  if (/(?:^|[\s"'=:])(?:rate_limit_error|rate_limit_exceeded|insufficient_quota|usage_limit_reached)(?=$|[\s"':,}])/.test(s)) return 'rate_limit';
+  if (/\b((?:rate|usage) limit (?:reached|exceeded)|too many requests|hit your limit)\b/.test(s)) return 'rate_limit';
+  if (/\b(insufficient quota|quota (?:exceeded|exhausted|reached)|exceeded (?:your |the )?(?:current )?quota)\b/.test(s)) return 'rate_limit';
   return 'provider';
 }
 function chooseProvider({ requested = 'auto', ready, usage, settings, limits = {}, now = Date.now(), exclude = [] }) {
   const candidates = PROVIDERS.filter(p => ready[p]?.ready && !exclude.includes(p) &&
     !(limits[p]?.until > now));
-  if (requested !== 'auto') {
-    if (!candidates.includes(requested)) throw new Error(`${requested} is unavailable or paused. Check Connections.`);
-    return requested;
+  // Enforce the endpoints even when a pause or retry leaves one candidate.
+  const target = settings.codexWeight === 100 ? 'codex' : settings.codexWeight === 0 ? 'claude' : null;
+  const pinned = requested === 'auto' ? target : requested;
+  if (pinned) {
+    if (!candidates.includes(pinned)) throw new Error(`${pinned} is unavailable or paused. Check Connections.`);
+    return pinned;
   }
   if (!candidates.length) throw new Error('No subscription provider is ready. Check Connections or wait for the provider cooldown.');
   if (candidates.length === 1) return candidates[0];
   const share = settings.codexWeight / 100;
-  if (share === 0) return 'claude';
-  if (share === 1) return 'codex';
   // Balance local dispatch counts; provider token totals are not interchangeable quota units.
   return (usage.codex || 0) / share <= (usage.claude || 0) / (1 - share) ? 'codex' : 'claude';
 }
